@@ -1,0 +1,42 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gitops-app
+  namespace: argocd
+  labels:
+    app: gitops-app
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+
+  # Source — GitHub repo is the single source of truth
+  source:
+    repoURL: https://github.com/DeepDhar75/gitops-pipeline
+    targetRevision: HEAD
+    path: k8s/
+
+  # Destination — target Kubernetes cluster and namespace
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+
+  # Sync policy — auto sync + auto heal + prune
+  syncPolicy:
+    automated:
+      prune: true        # Remove resources deleted from Git
+      selfHeal: true     # Auto-correct drift — if someone manually changes
+                         # a resource, ArgoCD reverts it back to Git state
+    syncOptions:
+      - CreateNamespace=true
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+
+  # Health checks
+  revisionHistoryLimit: 3
