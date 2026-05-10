@@ -8,51 +8,35 @@ on:
 
 jobs:
 
-  # ─────────────────────────────────────────────
-  # JOB 1: Validate Kubernetes Manifests
-  # ─────────────────────────────────────────────
   validate-k8s:
     name: Validate Kubernetes Manifests
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install kubectl
-        uses: azure/setup-kubectl@v3
-        with:
-          version: 'v1.28.0'
+      - name: Install kubeconform
+        run: |
+          curl -sSLo kubeconform.tar.gz https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz
+          tar xf kubeconform.tar.gz
+          sudo mv kubeconform /usr/local/bin/
 
-      - name: Validate Deployment manifest
-        run: kubectl apply --dry-run=client -f k8s/deployment.yml
-
-      - name: Validate Service manifest
-        run: kubectl apply --dry-run=client -f k8s/service.yml
-
-      - name: Validate HPA manifest
-        run: kubectl apply --dry-run=client -f k8s/hpa.yml
-
-      - name: Validate ArgoCD Application manifest
-        run: kubectl apply --dry-run=client -f argocd/application.yml || true
-        # || true because ArgoCD CRD may not be available in dry-run
+      - name: Validate Kubernetes manifests
+        run: |
+          kubeconform -strict -summary k8s/deployment.yml
+          kubeconform -strict -summary k8s/service.yml
+          kubeconform -strict -summary k8s/hpa.yml
 
       - name: Summary
         run: |
           echo "✅ All Kubernetes manifests are valid"
-          echo "📋 Files validated:"
           echo "   - k8s/deployment.yml"
           echo "   - k8s/service.yml"
           echo "   - k8s/hpa.yml"
-          echo "   - argocd/application.yml"
 
-  # ─────────────────────────────────────────────
-  # JOB 2: Lint and Validate Terraform
-  # ─────────────────────────────────────────────
   validate-terraform:
     name: Validate Terraform IaC
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -66,7 +50,7 @@ jobs:
         run: terraform fmt -check -recursive infra/
         continue-on-error: true
 
-      - name: Terraform Init (without backend)
+      - name: Terraform Init
         run: |
           cd infra
           terraform init -backend=false
@@ -79,18 +63,13 @@ jobs:
       - name: Summary
         run: |
           echo "✅ Terraform configuration is valid"
-          echo "📋 Files validated:"
           echo "   - infra/main.tf"
           echo "   - infra/variables.tf"
 
-  # ─────────────────────────────────────────────
-  # JOB 3: Checkov Security Scan on IaC
-  # ─────────────────────────────────────────────
   security-scan:
     name: Security Scan (Checkov)
     runs-on: ubuntu-latest
     needs: [validate-k8s, validate-terraform]
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -111,14 +90,10 @@ jobs:
           soft_fail: true
           output_format: cli
 
-  # ─────────────────────────────────────────────
-  # JOB 4: GitOps Readiness Check
-  # ─────────────────────────────────────────────
   gitops-readiness:
     name: GitOps Readiness Check
     runs-on: ubuntu-latest
     needs: [validate-k8s, validate-terraform]
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -141,5 +116,3 @@ jobs:
           echo "   Sync policy: Automated"
           echo ""
           echo "✅ Git is the single source of truth"
-          echo "   All cluster changes must go through Git"
-          echo "   Direct kubectl changes will be auto-reverted by ArgoCD"
